@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Visual RAG Playground</title>
+
+  <style>
+    /* ---------- Global Styles ---------- */
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont;
+      background: #0f172a;
+      color: #e5e7eb;
+      margin: 0;
+      padding: 24px;
+    }
+
+    h1 {
+      margin-bottom: 4px;
+      font-size: 26px;
+    }
+
+    h2 {
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+
+    p {
+      color: #9ca3af;
+      margin-top: 0;
+    }
+
+    .section {
+      background: #020617;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 20px;
+      border: 1px solid #1e293b;
+    }
+
+    textarea, input, select {
+      width: 100%;
+      background: #020617;
+      border: 1px solid #334155;
+      color: #e5e7eb;
+      border-radius: 8px;
+      padding: 10px;
+      margin-top: 6px;
+    }
+
+    button {
+      background: #2563eb;
+      border: none;
+      color: white;
+      padding: 10px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+
+    button.secondary {
+      background: #475569;
+    }
+
+    button:disabled {
+      background: #334155;
+      cursor: not-allowed;
+    }
+
+    .row {
+      display: flex;
+      gap: 12px;
+    }
+
+    .chunk, .vector, .result {
+      background: #020617;
+      border: 1px solid #334155;
+      padding: 10px;
+      border-radius: 8px;
+      margin-top: 8px;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+
+    .progress {
+      height: 6px;
+      background: #1e293b;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: #22c55e;
+      transition: width 0.3s;
+    }
+
+    code {
+      display: block;
+      background: #020617;
+      border: 1px solid #334155;
+      padding: 10px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>Visual RAG Playground</h1>
+<p>Learn Retrieval Augmented Generation step by step, visually.</p>
+
+<!-- ---------- PART 1: INPUT + CHUNKING ---------- -->
+<div class="section">
+  <h2>1. Text Input & Chunking</h2>
+  <textarea id="sourceText" rows="4" placeholder="Paste any text here..."></textarea>
+
+  <div class="row">
+    <input id="chunkSize" type="number" value="100" placeholder="Chunk size" />
+    <input id="overlap" type="number" value="20" placeholder="Sliding window overlap" />
+  </div>
+
+  <button onclick="chunkText()">Chunk Text</button>
+  <div class="progress"><div id="chunkProgress" class="progress-bar"></div></div>
+  <div id="chunks"></div>
+</div>
+
+<!-- ---------- PART 2 & 3: EMBEDDINGS ---------- -->
+<div class="section">
+  <h2>2–3. Create & Save Vector Embeddings</h2>
+  <button id="embedBtn" onclick="createEmbeddings()" disabled>Create Vector Embeddings</button>
+  <button id="saveBtn" onclick="saveVectors()" disabled class="secondary">Save Vectors</button>
+  <div class="progress"><div id="embedProgress" class="progress-bar"></div></div>
+  <div id="vectors"></div>
+</div>
+
+<!-- ---------- PART 4 & 5: QUERY + RETRIEVAL ---------- -->
+<div class="section">
+  <h2>4–5. User Query & Top-N Retrieval</h2>
+  <input id="queryInput" placeholder="Ask a question..." />
+  <input id="topN" type="number" value="3" placeholder="Top N chunks" />
+  <button onclick="runRetrieval()">Ask</button>
+  <div class="progress"><div id="retrieveProgress" class="progress-bar"></div></div>
+  <div id="results"></div>
+</div>
+
+<!-- ---------- PART 6: SYSTEM PROMPT ---------- -->
+<div class="section">
+  <h2>6. Generated System Prompt</h2>
+  <code id="systemPrompt"></code>
+</div>
+
+<!-- ---------- PART 7: LLM RESPONSE ---------- -->
+<div class="section">
+  <h2>7. LLM Answer (Simulated)</h2>
+  <div id="llmAnswer" class="result"></div>
+</div>
+
+<script>
+  /* -------------------------------
+     Utility: Simple embedding
+     Converts text into a numeric vector
+     -------------------------------- */
+  function embed(text) {
+    const vec = new Array(10).fill(0);
+    for (let i = 0; i < text.length; i++) {
+      vec[i % 10] += text.charCodeAt(i);
+    }
+    return vec;
+  }
+
+  /* -------------------------------
+     Utility: Cosine similarity
+     -------------------------------- */
+  function cosine(a, b) {
+    let dot = 0, magA = 0, magB = 0;
+    for (let i = 0; i < a.length; i++) {
+      dot += a[i] * b[i];
+      magA += a[i] ** 2;
+      magB += b[i] ** 2;
+    }
+    return dot / (Math.sqrt(magA) * Math.sqrt(magB));
+  }
+
+  let chunks = [];
+  let vectors = [];
+
+  /* -------------------------------
+     Step 1: Chunking
+     -------------------------------- */
+  function chunkText() {
+    chunks = [];
+    document.getElementById("chunks").innerHTML = "";
+    const text = sourceText.value;
+    const size = Number(chunkSize.value);
+    const overlapSize = Number(overlap.value);
+
+    for (let i = 0; i < text.length; i += size - overlapSize) {
+      chunks.push(text.slice(i, i + size));
+    }
+
+    chunks.forEach((c, i) => {
+      document.getElementById("chunks").innerHTML +=
+        `<div class="chunk">Chunk ${i + 1}:\n${c}</div>`;
+    });
+
+    chunkProgress.style.width = "100%";
+    embedBtn.disabled = false;
+  }
+
+  /* -------------------------------
+     Step 2–3: Embeddings
+     -------------------------------- */
+  function createEmbeddings() {
+    vectors = chunks.map(c => embed(c));
+    document.getElementById("vectors").innerHTML = "";
+
+    vectors.forEach((v, i) => {
+      document.getElementById("vectors").innerHTML +=
+        `<div class="vector">Vector ${i + 1}: ${JSON.stringify(v)}</div>`;
+    });
+
+    embedProgress.style.width = "100%";
+    saveBtn.disabled = false;
+  }
+
+  function saveVectors() {
+    localStorage.setItem("rag_vectors", JSON.stringify(vectors));
+    localStorage.setItem("rag_chunks", JSON.stringify(chunks));
+    alert("Vectors saved to local storage");
+  }
+
+  /* -------------------------------
+     Step 4–7: Retrieval + Prompt + LLM
+     -------------------------------- */
+  function runRetrieval() {
+    retrieveProgress.style.width = "30%";
+
+    const query = queryInput.value;
+    const top = Number(topN.value);
+    const queryVec = embed(query);
+
+    const scored = vectors.map((v, i) => ({
+      index: i,
+      score: cosine(queryVec, v)
+    }));
+
+    scored.sort((a, b) => b.score - a.score);
+    const topChunks = scored.slice(0, top);
+
+    retrieveProgress.style.width = "70%";
+    results.innerHTML = "";
+
+    topChunks.forEach(r => {
+      results.innerHTML +=
+        `<div class="result">Score: ${r.score.toFixed(3)}\n${chunks[r.index]}</div>`;
+    });
+
+    const contextText = topChunks
+      .map((r, i) => `chunk_${i + 1}: ${chunks[r.index]}`)
+      .join("\n\n");
+
+    systemPrompt.textContent =
+`Answer the following user query based on the given context.
+
+"user_query": "${query}"
+
+Context:
+${contextText}`;
+
+    llmAnswer.textContent =
+      "This is a simulated LLM response.\n\nIn a real RAG system, the above prompt would be sent to an LLM (like GPT, Claude, Gemini) which would generate an answer grounded strictly in the retrieved chunks.";
+
+    retrieveProgress.style.width = "100%";
+  }
+</script>
+
+</body>
+</html>
